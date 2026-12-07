@@ -24,11 +24,12 @@ footer{padding:0 18px 14px;color:var(--muted);font-size:12px}
 @media(max-width:850px){main{grid-template-columns:1fr}#board{max-height:none}aside{order:-1}}
 </style></head>
 <body>
-<header><h1>📕 CS2 StratBook — Tactical Board</h1>
-<select id="map"><option value="dust2">Dust2</option><option value="mirage">Mirage</option><option value="ancient">Ancient</option><option value="anubis">Anubis</option></select>
+<header><h1>📕 RISE UP — CS2 StratBook</h1>
+<select id="map"><option value="ancient">Ancient</option><option value="anubis">Anubis</option><option value="cache">Cache</option><option value="dust2">Dust II</option><option value="inferno">Inferno</option><option value="mirage">Mirage</option><option value="nuke">Nuke</option></select>
 <select id="side"><option value="T">T side</option><option value="CT">CT side</option></select>
 <input id="title" type="text" placeholder="Название раунда" style="min-width:180px;flex:1">
 </header>
+<div style="padding:8px 18px;color:#9eb0c5;font-size:12px;background:#111c2b">Active Duty map pool · 7 карт · Схемы можно экспортировать в PNG или JSON</div>
 <main>
 <section class="board-wrap"><canvas id="board" width="1024" height="1024"></canvas></section>
 <aside>
@@ -43,15 +44,18 @@ footer{padding:0 18px 14px;color:var(--muted);font-size:12px}
 <div class="group"><button id="save">⬇ Экспорт PNG</button><button id="json">Сохранить JSON</button></div>
 <div class="group"><button id="load">Загрузить JSON</button><input id="file" type="file" accept=".json,application/json" hidden></div>
 <div id="status">Загрузка радара…</div>
-<p>Подсказка: для маршрута нажми несколько точек на карте; двойной клик завершает линию. Для отметки гранаты выбери её инструмент и нажми на нужное место.</p>
+<p>Подсказка: для маршрута нажми несколько точек на карте; двойной клик завершает линию. Точками можно отмечать любые важные позиции и зоны. На многоуровневых картах, например Nuke, сейчас показан основной радар.</p>
 </aside></main>
-<footer>Радарные изображения загружаются из проекта cs2-map-icons (MurkyYT); игровые карты и радары принадлежат Valve. Неофициальный фан-инструмент.</footer>
+<footer>Active Duty: Ancient, Anubis, Cache, Dust II, Inferno, Mirage и Nuke. Радарные изображения — проект cs2-map-icons (MurkyYT); игровые карты и радары принадлежат Valve. Неофициальный фан-инструмент.</footer>
 <script>
 const radarURLs={
- dust2:"https://raw.githubusercontent.com/MurkyYT/cs2-map-icons/main/images/radars/de_dust2_radar_psd.png",
- mirage:"https://raw.githubusercontent.com/MurkyYT/cs2-map-icons/main/images/radars/de_mirage_radar_psd.png",
  ancient:"https://raw.githubusercontent.com/MurkyYT/cs2-map-icons/main/images/radars/de_ancient_radar_psd.png",
- anubis:"https://raw.githubusercontent.com/MurkyYT/cs2-map-icons/main/images/radars/de_anubis_radar_psd.png"
+ anubis:"https://raw.githubusercontent.com/MurkyYT/cs2-map-icons/main/images/radars/de_anubis_radar_psd.png",
+ cache:"https://raw.githubusercontent.com/MurkyYT/cs2-map-icons/main/images/radars/de_cache_radar_psd.png",
+ dust2:"https://raw.githubusercontent.com/MurkyYT/cs2-map-icons/main/images/radars/de_dust2_radar_psd.png",
+ inferno:"https://raw.githubusercontent.com/MurkyYT/cs2-map-icons/main/images/radars/de_inferno_radar_psd.png",
+ mirage:"https://raw.githubusercontent.com/MurkyYT/cs2-map-icons/main/images/radars/de_mirage_radar_psd.png",
+ nuke:"https://raw.githubusercontent.com/MurkyYT/cs2-map-icons/main/images/radars/de_nuke_radar_psd.png"
 };
 const canvas=document.getElementById('board'),ctx=canvas.getContext('2d');
 const mapSel=document.getElementById('map'),sideSel=document.getElementById('side');
@@ -68,20 +72,21 @@ if(routeDraft.length){ctx.strokeStyle='#ffd166';ctx.lineWidth=5;ctx.setLineDash(
 }
 function pos(e){let r=canvas.getBoundingClientRect();return{x:(e.clientX-r.left)*1024/r.width,y:(e.clientY-r.top)*1024/r.height}}
 function snap(){history.push(JSON.stringify(items));if(history.length>30)history.shift()}
+canvas.addEventListener('contextmenu',e=>{e.preventDefault();let p=pos(e);let idx=[...items].map((it,i)=>({it,i})).reverse().find(({it})=>it.type==='marker'&&Math.hypot(it.x-p.x,it.y-p.y)<38)?.i;if(idx!==undefined){snap();items.splice(idx,1);draw();document.getElementById('status').textContent='Точка удалена.'}});
 canvas.addEventListener('pointerdown',e=>{let p=pos(e);if(tool==='move'){let hit=[...items].reverse().find(i=>i.type==='player'&&Math.hypot(i.x-p.x,i.y-p.y)<30);if(hit){drag=hit;canvas.setPointerCapture(e.pointerId)}}
 else if(tool==='route'){routeDraft.push(p);draw()}
 else{snap();items.push({type:tool,x:p.x,y:p.y});draw()}});
 canvas.addEventListener('pointermove',e=>{if(drag){let p=pos(e);drag.x=p.x;drag.y=p.y;draw()}});
 canvas.addEventListener('pointerup',()=>{if(drag){snap();drag=null}});
 canvas.addEventListener('dblclick',()=>{if(tool==='route'&&routeDraft.length>1){snap();items.push({type:'route',points:routeDraft.slice(),color:'#ffd166'});routeDraft=[];draw()}});
-function setTool(t){tool=t;document.querySelectorAll('.group button').forEach(b=>b.classList.remove('active'));document.getElementById(t).classList.add('active');document.getElementById('status').textContent=t==='route'?'Добавляй точки маршрута; двойной клик завершает линию.':'Инструмент: '+t}
+function setTool(t){tool=t;document.querySelectorAll('.group button').forEach(b=>b.classList.remove('active'));document.getElementById(t).classList.add('active');document.getElementById('status').textContent=t==='route'?'Добавляй точки маршрута; двойной клик завершает линию.':(t==='marker'?'Нажми на карту, чтобы добавить точку.':'Перетаскивай игроков.')}
 ['move','route','marker'].forEach(t=>document.getElementById(t).onclick=()=>setTool(t));
 function renderPlayers(){let el=document.getElementById('players');el.innerHTML='';for(let n=1;n<=5;n++){let d=document.createElement('div');d.className='player';d.innerHTML=`<label>Игрок ${n}</label><input type="text" value="P${n}" maxlength="12" data-player="${n}">`;el.append(d)}el.querySelectorAll('input').forEach(inp=>inp.onchange=()=>{let p=items.find(x=>x.type==='player'&&x.n===+inp.dataset.player);if(p){p.label=inp.value;draw()}})}
 document.getElementById('undo').onclick=()=>{routeDraft=[];if(history.length)items=JSON.parse(history.pop());draw()};
 document.getElementById('clear').onclick=()=>{snap();items=items.filter(x=>x.type==='player');routeDraft=[];draw()};
 function payload(){return{version:1,map:mapSel.value,side:sideSel.value,title:document.getElementById('title').value,notes:document.getElementById('notes').value,items}}
-document.getElementById('save').onclick=()=>{try{draw();let a=document.createElement('a');a.download=`strat-${mapSel.value}-${Date.now()}.png`;a.href=canvas.toDataURL('image/png');a.click();document.getElementById('status').textContent='PNG экспортирован.'}catch(e){document.getElementById('status').textContent='Экспорт заблокирован источником радара. Используй JSON или сделай скриншот.'}};
-document.getElementById('json').onclick=()=>{let b=new Blob([JSON.stringify(payload(),null,2)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=`strat-${mapSel.value}.json`;a.click();URL.revokeObjectURL(a.href)};
+document.getElementById('save').onclick=()=>{try{draw();let a=document.createElement('a');a.download=`riseup-${mapSel.value}-${Date.now()}.png`;a.href=canvas.toDataURL('image/png');a.click();document.getElementById('status').textContent='PNG экспортирован.'}catch(e){document.getElementById('status').textContent='Экспорт заблокирован источником радара. Используй JSON или сделай скриншот.'}};
+document.getElementById('json').onclick=()=>{let b=new Blob([JSON.stringify(payload(),null,2)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=`riseup-${mapSel.value}.json`;a.click();URL.revokeObjectURL(a.href)};
 document.getElementById('load').onclick=()=>document.getElementById('file').click();
 document.getElementById('file').onchange=e=>{let f=e.target.files[0];if(!f)return;let rd=new FileReader();rd.onload=()=>{try{let d=JSON.parse(rd.result);if(!d||!Array.isArray(d.items))throw Error();mapSel.value=d.map;sideSel.value=d.side;document.getElementById('title').value=d.title||'';document.getElementById('notes').value=d.notes||'';items=d.items;routeDraft=[];loadMap();draw();document.getElementById('status').textContent='Стратегия загружена.'}catch{document.getElementById('status').textContent='Не удалось прочитать JSON-файл.'}};rd.readAsText(f)};
 mapSel.onchange=loadMap;renderPlayers();defaults();loadMap();
