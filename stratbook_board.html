@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CS2 StratBook — Tactical Board</title>
+<style>
+:root{color-scheme:dark;--bg:#0d1420;--panel:#172334;--line:#2a3b50;--txt:#edf3fb;--muted:#9eb0c5;--accent:#e7a83e}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font:15px system-ui,Segoe UI,sans-serif}
+header{padding:14px 18px;background:#111c2b;border-bottom:1px solid var(--line);display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+h1{font-size:18px;margin:0 12px 0 0}select,input,button{background:#223248;color:var(--txt);border:1px solid #3b506a;border-radius:8px;padding:9px 11px;font:inherit}
+button{cursor:pointer}button.active{background:#8b5a18;border-color:var(--accent)}button:hover{filter:brightness(1.12)}
+main{display:grid;grid-template-columns:minmax(0,1fr) 290px;gap:14px;padding:14px;max-width:1500px;margin:auto}
+.board-wrap{background:#090f18;border:1px solid var(--line);border-radius:12px;padding:10px;min-width:0}
+#board{display:block;width:100%;height:auto;aspect-ratio:1/1;max-height:calc(100vh - 130px);object-fit:contain;background:#0b1018;touch-action:none}
+aside{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:12px}
+h2{font-size:15px;margin:0 0 3px}p{color:var(--muted);font-size:13px;line-height:1.45;margin:0}
+.group{display:flex;flex-wrap:wrap;gap:7px}.group button{flex:1;min-width:90px}
+label{font-size:12px;color:var(--muted);display:block;margin-bottom:5px}
+input[type=text]{width:100%}
+.players{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.player{border:1px solid var(--line);border-radius:8px;padding:7px;font-size:13px}
+#status{font-size:12px;color:#b8c9dc;min-height:30px}
+footer{padding:0 18px 14px;color:var(--muted);font-size:12px}
+@media(max-width:850px){main{grid-template-columns:1fr}#board{max-height:none}aside{order:-1}}
+</style></head>
+<body>
+<header><h1>📕 CS2 StratBook — Tactical Board</h1>
+<select id="map"><option value="dust2">Dust2</option><option value="mirage">Mirage</option><option value="ancient">Ancient</option><option value="anubis">Anubis</option></select>
+<select id="side"><option value="T">T side</option><option value="CT">CT side</option></select>
+<input id="title" type="text" placeholder="Название раунда" style="min-width:180px;flex:1">
+</header>
+<main>
+<section class="board-wrap"><canvas id="board" width="1024" height="1024"></canvas></section>
+<aside>
+<div><h2>Инструменты</h2><p>Выбери инструмент, затем работай на радаре. Игроков можно перетаскивать мышью.</p></div>
+<div class="group">
+<button id="move" class="active">↖ Игроки</button><button id="route">／ Маршрут</button><button id="marker">📍 Точка</button>
+</div>
+<div><h2>Игроки</h2><p>Перетащи кружки с номерами 1–5. Подписи можно изменить.</p></div>
+<div class="players" id="players"></div>
+<div><label for="notes">Заметки IGL</label><input id="notes" type="text" placeholder="Тайминг, задача, условие..."></div>
+<div class="group"><button id="undo">↶ Отменить линию</button><button id="clear">Очистить отметки</button></div>
+<div class="group"><button id="save">⬇ Экспорт PNG</button><button id="json">Сохранить JSON</button></div>
+<div class="group"><button id="load">Загрузить JSON</button><input id="file" type="file" accept=".json,application/json" hidden></div>
+<div id="status">Загрузка радара…</div>
+<p>Подсказка: для маршрута нажми несколько точек на карте; двойной клик завершает линию. Для отметки гранаты выбери её инструмент и нажми на нужное место.</p>
+</aside></main>
+<footer>Радарные изображения загружаются из проекта cs2-map-icons (MurkyYT); игровые карты и радары принадлежат Valve. Неофициальный фан-инструмент.</footer>
+<script>
+const radarURLs={
+ dust2:"https://raw.githubusercontent.com/MurkyYT/cs2-map-icons/main/images/radars/de_dust2_radar_psd.png",
+ mirage:"https://raw.githubusercontent.com/MurkyYT/cs2-map-icons/main/images/radars/de_mirage_radar_psd.png",
+ ancient:"https://raw.githubusercontent.com/MurkyYT/cs2-map-icons/main/images/radars/de_ancient_radar_psd.png",
+ anubis:"https://raw.githubusercontent.com/MurkyYT/cs2-map-icons/main/images/radars/de_anubis_radar_psd.png"
+};
+const canvas=document.getElementById('board'),ctx=canvas.getContext('2d');
+const mapSel=document.getElementById('map'),sideSel=document.getElementById('side');
+const colors=['#35b7ff','#ffb347','#8be28b','#e88cff','#ff6f79'];
+let bg=new Image(),tool='move',items=[],routeDraft=[],drag=null,history=[];
+function defaults(){items=[1,2,3,4,5].map((n,i)=>({type:'player',n,x:250+(i%3)*110,y:680+Math.floor(i/3)*90,label:'P'+n,color:colors[i]}));routeDraft=[];history=[]}
+function loadMap(){bg=new Image();bg.crossOrigin='anonymous';bg.onload=()=>{document.getElementById('status').textContent='Радар загружен. Расставляй игроков и отметки.';draw()};bg.onerror=()=>{document.getElementById('status').textContent='Не удалось загрузить радар. Проверь интернет и обнови страницу.';draw()};bg.src=radarURLs[mapSel.value];}
+function draw(){ctx.clearRect(0,0,1024,1024);ctx.fillStyle='#0b1018';ctx.fillRect(0,0,1024,1024);if(bg.complete&&bg.naturalWidth){let s=Math.min(1024/bg.width,1024/bg.height),w=bg.width*s,h=bg.height*s;ctx.drawImage(bg,(1024-w)/2,(1024-h)/2,w,h)}
+ctx.lineCap='round';ctx.lineJoin='round';
+for(const it of items){if(it.type==='route'){ctx.strokeStyle=it.color||'#ffd166';ctx.lineWidth=7;ctx.beginPath();it.points.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.stroke();it.points.forEach(p=>{ctx.fillStyle=it.color||'#ffd166';ctx.beginPath();ctx.arc(p.x,p.y,5,0,Math.PI*2);ctx.fill()})}
+else if(it.type==='player'){ctx.fillStyle=it.color;ctx.beginPath();ctx.arc(it.x,it.y,24,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#07111b';ctx.lineWidth=4;ctx.stroke();ctx.fillStyle='#07111b';ctx.font='bold 22px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(String(it.n),it.x,it.y);ctx.font='bold 15px system-ui';ctx.fillStyle='#fff';ctx.fillText(it.label||'P'+it.n,it.x,it.y+38)}
+else{ctx.font='bold 34px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='#ffcc55';ctx.fillText('📍',it.x,it.y);}}
+if(routeDraft.length){ctx.strokeStyle='#ffd166';ctx.lineWidth=5;ctx.setLineDash([10,8]);ctx.beginPath();routeDraft.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.stroke();ctx.setLineDash([]);}
+}
+function pos(e){let r=canvas.getBoundingClientRect();return{x:(e.clientX-r.left)*1024/r.width,y:(e.clientY-r.top)*1024/r.height}}
+function snap(){history.push(JSON.stringify(items));if(history.length>30)history.shift()}
+canvas.addEventListener('pointerdown',e=>{let p=pos(e);if(tool==='move'){let hit=[...items].reverse().find(i=>i.type==='player'&&Math.hypot(i.x-p.x,i.y-p.y)<30);if(hit){drag=hit;canvas.setPointerCapture(e.pointerId)}}
+else if(tool==='route'){routeDraft.push(p);draw()}
+else{snap();items.push({type:tool,x:p.x,y:p.y});draw()}});
+canvas.addEventListener('pointermove',e=>{if(drag){let p=pos(e);drag.x=p.x;drag.y=p.y;draw()}});
+canvas.addEventListener('pointerup',()=>{if(drag){snap();drag=null}});
+canvas.addEventListener('dblclick',()=>{if(tool==='route'&&routeDraft.length>1){snap();items.push({type:'route',points:routeDraft.slice(),color:'#ffd166'});routeDraft=[];draw()}});
+function setTool(t){tool=t;document.querySelectorAll('.group button').forEach(b=>b.classList.remove('active'));document.getElementById(t).classList.add('active');document.getElementById('status').textContent=t==='route'?'Добавляй точки маршрута; двойной клик завершает линию.':'Инструмент: '+t}
+['move','route','marker'].forEach(t=>document.getElementById(t).onclick=()=>setTool(t));
+function renderPlayers(){let el=document.getElementById('players');el.innerHTML='';for(let n=1;n<=5;n++){let d=document.createElement('div');d.className='player';d.innerHTML=`<label>Игрок ${n}</label><input type="text" value="P${n}" maxlength="12" data-player="${n}">`;el.append(d)}el.querySelectorAll('input').forEach(inp=>inp.onchange=()=>{let p=items.find(x=>x.type==='player'&&x.n===+inp.dataset.player);if(p){p.label=inp.value;draw()}})}
+document.getElementById('undo').onclick=()=>{routeDraft=[];if(history.length)items=JSON.parse(history.pop());draw()};
+document.getElementById('clear').onclick=()=>{snap();items=items.filter(x=>x.type==='player');routeDraft=[];draw()};
+function payload(){return{version:1,map:mapSel.value,side:sideSel.value,title:document.getElementById('title').value,notes:document.getElementById('notes').value,items}}
+document.getElementById('save').onclick=()=>{try{draw();let a=document.createElement('a');a.download=`strat-${mapSel.value}-${Date.now()}.png`;a.href=canvas.toDataURL('image/png');a.click();document.getElementById('status').textContent='PNG экспортирован.'}catch(e){document.getElementById('status').textContent='Экспорт заблокирован источником радара. Используй JSON или сделай скриншот.'}};
+document.getElementById('json').onclick=()=>{let b=new Blob([JSON.stringify(payload(),null,2)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=`strat-${mapSel.value}.json`;a.click();URL.revokeObjectURL(a.href)};
+document.getElementById('load').onclick=()=>document.getElementById('file').click();
+document.getElementById('file').onchange=e=>{let f=e.target.files[0];if(!f)return;let rd=new FileReader();rd.onload=()=>{try{let d=JSON.parse(rd.result);if(!d||!Array.isArray(d.items))throw Error();mapSel.value=d.map;sideSel.value=d.side;document.getElementById('title').value=d.title||'';document.getElementById('notes').value=d.notes||'';items=d.items;routeDraft=[];loadMap();draw();document.getElementById('status').textContent='Стратегия загружена.'}catch{document.getElementById('status').textContent='Не удалось прочитать JSON-файл.'}};rd.readAsText(f)};
+mapSel.onchange=loadMap;renderPlayers();defaults();loadMap();
+</script></body></html>
